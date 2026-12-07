@@ -18,7 +18,9 @@ type FlowBatch struct {
 	releaseOnce    sync.Once
 }
 
-// FlowBatchPart is a view of a subset of flow records and its estimated retained size.
+// FlowBatchPart contains an independently owned subset of flow records and its
+// estimated retained size. Split parts must not retain the producer's large
+// backing arrays through zero-copy slices.
 type FlowBatchPart struct {
 	Records        []*Record
 	EstimatedBytes uint64
@@ -58,7 +60,8 @@ func SplitFlowBatchRecords(records []*Record, maxBytes uint64) []FlowBatchPart {
 		return []FlowBatchPart{{Records: records, EstimatedBytes: EstimateFlowBatchBytes(records)}}
 	}
 	if maxBytes == 0 {
-		return []FlowBatchPart{{Records: records[:len(records):len(records)], EstimatedBytes: EstimateFlowBatchBytes(records[:len(records):len(records)])}}
+		clones := cloneRecords(records)
+		return []FlowBatchPart{{Records: clones, EstimatedBytes: EstimateFlowBatchBytes(clones)}}
 	}
 
 	parts := make([]FlowBatchPart, 0)
@@ -79,11 +82,39 @@ func SplitFlowBatchRecords(records []*Record, maxBytes uint64) []FlowBatchPart {
 				break
 			}
 		}
-		chunk := records[start:end:end]
+		chunk := cloneRecords(records[start:end])
 		parts = append(parts, FlowBatchPart{Records: chunk, EstimatedBytes: EstimateFlowBatchBytes(chunk)})
 		start = end
 	}
 	return parts
+}
+
+func cloneRecords(records []*Record) []*Record {
+	clones := make([]*Record, len(records))
+	for i, record := range records {
+		if record == nil {
+			continue
+		}
+		clone := *record
+		clone.Interfaces = append([]IntfDirUdn(nil), record.Interfaces...)
+		if record.AgentIP != nil {
+			clone.AgentIP = append(record.AgentIP[:0:0], record.AgentIP...)
+		}
+		if record.NetworkMonitorEventsMD != nil {
+			clone.NetworkMonitorEventsMD = make([]map[string]string, len(record.NetworkMonitorEventsMD))
+			for j, metadata := range record.NetworkMonitorEventsMD {
+				if metadata == nil {
+					continue
+				}
+				clone.NetworkMonitorEventsMD[j] = make(map[string]string, len(metadata))
+				for key, value := range metadata {
+					clone.NetworkMonitorEventsMD[j][key] = value
+				}
+			}
+		}
+		clones[i] = &clone
+	}
+	return clones
 }
 
 func estimateFlowBatchBase(sliceCapacity int) uint64 {

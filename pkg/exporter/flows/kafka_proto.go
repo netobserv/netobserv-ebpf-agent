@@ -2,6 +2,7 @@ package flows
 
 import (
 	"context"
+	"time"
 
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/metrics"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/model"
@@ -83,6 +84,7 @@ func getFlowKey(record *model.Record) []byte {
 
 func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 	klog.Debugf("sending %d records", len(records))
+	conversionStarted := time.Now()
 	batchMessages := kp.BatchMessages
 	if batchMessages < 1 {
 		batchMessages = len(records)
@@ -101,6 +103,8 @@ func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 			continue
 		}
 		message := kafkago.Message{Value: pbBytes, Key: getFlowKey(record)}
+		kp.Metrics.ProtoConversionBytes.WithLabelValues(componentKafka).Add(float64(len(pbBytes)))
+		kp.Metrics.ProtoConversionRecords.WithLabelValues(componentKafka).Inc()
 		messageSize := len(pbBytes) + len(message.Key)
 		if len(msgs) > 0 && (len(msgs) >= batchMessages || messageBytes+messageSize > batchSize) {
 			kp.writeMessages(msgs)
@@ -115,6 +119,7 @@ func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 	}
 	kp.Metrics.EvictionCounter.WithSource(componentKafka).Inc()
 	kp.Metrics.EvictedFlowsCounter.WithSource(componentKafka).Add(float64(len(records)))
+	kp.Metrics.ProtoConversionDuration.WithLabelValues(componentKafka).Observe(time.Since(conversionStarted).Seconds())
 }
 
 func (kp *KafkaProto) writeMessages(msgs []kafkago.Message) {

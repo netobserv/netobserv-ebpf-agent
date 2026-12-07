@@ -11,19 +11,19 @@ import (
 
 const initialLogPeriod = time.Minute
 const maxLogPeriod = time.Hour
+const maxAdmissionWait = 10 * time.Millisecond
 
 var cllog = logrus.WithField("component", "capacity.Limiter")
 
 // CapacityLimiter forwards flow batches while bounding estimated bytes retained
-// by the exporter queue and active exporter call. It applies backpressure when
-// the byte budget is exhausted and drops only batches that cannot fit by
-// themselves or when the exporter queue is full.
+// by the exporter queue and active exporter call. Admission is deliberately
+// non-blocking: retaining a large map eviction while waiting for budget would
+// keep the complete producer backing allocation alive and defeat the limit.
 type CapacityLimiter struct {
 	droppedFlows    int
 	metrics         *metrics.Metrics
 	maxBytes        uint64
 	mu              sync.Mutex
-	budgetAvailable *sync.Cond
 	inFlight        uint64
 	inFlightBatches uint64
 }
@@ -34,9 +34,7 @@ func NewCapacityLimiter(m *metrics.Metrics, maxBytes uint64) *CapacityLimiter {
 		// through envDefault processing.
 		maxBytes = 64 << 20
 	}
-	limiter := &CapacityLimiter{metrics: m, maxBytes: maxBytes}
-	limiter.budgetAvailable = sync.NewCond(&limiter.mu)
-	return limiter
+	return &CapacityLimiter{metrics: m, maxBytes: maxBytes}
 }
 
 func (c *CapacityLimiter) Limit(in <-chan []*model.Record, out chan<- *model.FlowBatch) {
@@ -71,19 +69,38 @@ func (c *CapacityLimiter) Limit(in <-chan []*model.Record, out chan<- *model.Flo
 }
 
 func (c *CapacityLimiter) reserve(size uint64) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if size > c.maxBytes {
-		return false
+	started := time.Now()
+	waiting := false
+	defer func() {
+		if waiting {
+			c.metrics.FlowBatchAdmissionWaiters.Dec()
+		}
+		c.metrics.FlowBatchAdmissionDuration.Observe(time.Since(started).Seconds())
+	}()
+	for {
+		c.mu.Lock()
+		if size > c.maxBytes {
+			c.mu.Unlock()
+			return false
+		}
+		if c.inFlight <= c.maxBytes-size {
+			c.inFlight += size
+			c.inFlightBatches++
+			c.metrics.FlowBatchInFlightBytes.Set(float64(c.inFlight))
+			c.metrics.FlowBatchInFlightBatches.Set(float64(c.inFlightBatches))
+			c.mu.Unlock()
+			return true
+		}
+		c.mu.Unlock()
+		if !waiting {
+			waiting = true
+			c.metrics.FlowBatchAdmissionWaiters.Inc()
+		}
+		if time.Since(started) >= maxAdmissionWait {
+			return false
+		}
+		time.Sleep(time.Millisecond)
 	}
-	for c.inFlight > c.maxBytes-size {
-		c.budgetAvailable.Wait()
-	}
-	c.inFlight += size
-	c.inFlightBatches++
-	c.metrics.FlowBatchInFlightBytes.Set(float64(c.inFlight))
-	c.metrics.FlowBatchInFlightBatches.Set(float64(c.inFlightBatches))
-	return true
 }
 
 func (c *CapacityLimiter) release(size uint64) {
@@ -99,7 +116,6 @@ func (c *CapacityLimiter) release(size uint64) {
 	}
 	c.metrics.FlowBatchInFlightBytes.Set(float64(c.inFlight))
 	c.metrics.FlowBatchInFlightBatches.Set(float64(c.inFlightBatches))
-	c.budgetAvailable.Broadcast()
 }
 
 func (c *CapacityLimiter) drop(records []*model.Record, reason string) {

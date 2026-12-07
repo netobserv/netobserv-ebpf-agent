@@ -33,8 +33,8 @@ func TestSplitFlowBatchRecordsPreservesRecordsWithinBudget(t *testing.T) {
 			t.Fatalf("part %d estimated size %d exceeds budget %d", partIndex, part.EstimatedBytes, targetBytes)
 		}
 		for _, record := range part.Records {
-			if record != records[index] {
-				t.Fatalf("record %d changed order or identity", index)
+			if record == nil || record.Interfaces[0] != records[index].Interfaces[0] {
+				t.Fatalf("record %d changed order or contents", index)
 			}
 			index++
 		}
@@ -47,7 +47,7 @@ func TestSplitFlowBatchRecordsPreservesRecordsWithinBudget(t *testing.T) {
 func TestSplitFlowBatchRecordsKeepsSingleOversizedRecord(t *testing.T) {
 	record := &Record{Interfaces: []IntfDirUdn{{Interface: strings.Repeat("x", 2048)}}}
 	parts := SplitFlowBatchRecords([]*Record{record}, 1)
-	if len(parts) != 1 || len(parts[0].Records) != 1 || parts[0].Records[0] != record {
+	if len(parts) != 1 || len(parts[0].Records) != 1 || parts[0].Records[0].Interfaces[0] != record.Interfaces[0] {
 		t.Fatalf("unexpected split for one oversized record: %#v", parts)
 	}
 	if parts[0].EstimatedBytes <= 1 {
