@@ -121,7 +121,7 @@ type Common struct {
 	ExcludeInterfaces []string `env:"EXCLUDE_INTERFACES" envSeparator:"," envDefault:"lo"`
 	// BuffersLength establishes the length of communication channels between the different processing
 	// stages
-	BuffersLength int `env:"BUFFERS_LENGTH" envDefault:"50"`
+	BuffersLength int `env:"BUFFERS_LENGTH" envDefault:"10"`
 	// InterfaceIPs is a list of CIDR-notation IPs/Subnets where any interface containing an IP in the given ranges
 	// should be listened on. This allows users to specify interfaces without knowing the OS-assigned interface names.
 	// Exclusive with Interfaces/ExcludeInterfaces.
