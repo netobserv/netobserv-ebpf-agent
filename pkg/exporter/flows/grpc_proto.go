@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
+	"google.golang.org/protobuf/proto"
 )
 
 var glog = logrus.WithField("component", "exporter/GRPCProto")
@@ -77,7 +78,7 @@ func (g *GRPCProto) reconnect() error {
 
 // ExportFlows accepts slices of *model.Record by its input channel, converts them
 // to *pbflow.Records instances, and submits them to the collector.
-func (g *GRPCProto) ExportFlows(input <-chan []*model.Record) {
+func (g *GRPCProto) ExportFlows(input <-chan *model.FlowBatch) {
 	socket := utils.GetSocket(g.hostIP, g.hostPort)
 	log := glog.WithField("collector", socket)
 
@@ -104,8 +105,9 @@ func (g *GRPCProto) ExportFlows(input <-chan []*model.Record) {
 			}
 		}()
 	}
-	for inputRecords := range input {
-		g.sendBatch(inputRecords, log)
+	for batch := range input {
+		g.sendBatch(batch.Records, log)
+		batch.Release()
 	}
 	if err := g.clientConn.Close(); err != nil {
 		log.WithError(err).Warn("couldn't close flow export client")
@@ -116,16 +118,20 @@ func (g *GRPCProto) ExportFlows(input <-chan []*model.Record) {
 func (g *GRPCProto) sendBatch(batch []*model.Record, log *logrus.Entry) {
 	g.m.RLock()
 	defer g.m.RUnlock()
+	conversionStarted := time.Now()
 	g.metrics.EvictionCounter.WithSource(componentGRPC).Inc()
-	for _, pbRecords := range pbflow.FlowsToPB(batch, g.maxFlowsPerMessage) {
+	pbflow.ForEachFlowBatch(batch, g.maxFlowsPerMessage, func(pbRecords *pbflow.Records) {
 		log.Debugf("sending %d records", len(pbRecords.Entries))
+		g.metrics.ProtoConversionBytes.WithLabelValues(componentGRPC).Add(float64(proto.Size(pbRecords)))
+		g.metrics.ProtoConversionRecords.WithLabelValues(componentGRPC).Add(float64(len(pbRecords.Entries)))
 		if _, err := g.clientConn.Client().Send(context.TODO(), pbRecords); err != nil {
 			g.metrics.Errors.WithErrorName(componentGRPC, "CannotWriteMessage", metrics.HighSeverity).Inc()
 			log.WithError(err).Error("couldn't send flow records to collector")
 		}
 		g.batchCounterMetric.Inc()
 		g.metrics.EvictedFlowsCounter.WithSource(componentGRPC).Add(float64(len(pbRecords.Entries)))
-	}
+	})
+	g.metrics.ProtoConversionDuration.WithLabelValues(componentGRPC).Observe(time.Since(conversionStarted).Seconds())
 }
 
 func randomizeTimer(cfg *config.Agent) time.Duration {
