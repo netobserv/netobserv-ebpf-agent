@@ -3,6 +3,7 @@ package flows
 import (
 	"context"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,7 +29,7 @@ func TestProtoConversion(t *testing.T) {
 	m := metrics.NoOp()
 
 	kj := KafkaProto{Writer: &wc, Metrics: m}
-	input := make(chan *model.FlowBatch, 11)
+	input := make(chan []*model.Record, 11)
 	record := model.Record{
 		TimeFlowStart: time.Now().Add(-5 * time.Second),
 		TimeFlowEnd:   time.Now(),
@@ -54,10 +55,11 @@ func TestProtoConversion(t *testing.T) {
 		Interfaces: []model.IntfDirUdn{model.NewIntfDirUdn("veth0", 0, nil), model.NewIntfDirUdn("abcde", 1, nil)},
 	}
 
-	input <- model.NewFlowBatch([]*model.Record{&record}, 0, nil)
+	input <- []*model.Record{&record}
 	close(input)
 	kj.ExportFlows(input)
 
+	require.Len(t, wc.calls, 1)
 	require.Len(t, wc.messages, 1)
 	var r pbflow.Record
 	require.NoError(t, proto.Unmarshal(wc.messages[0].Value, &r))
@@ -85,30 +87,36 @@ func TestProtoConversion(t *testing.T) {
 	assert.Equal(t, ByteArrayFromNetIP(net.ParseIP("192.1.2.3")), wc.messages[0].Key[16:])
 }
 
-func TestKafkaProto_BoundsSerializedBatches(t *testing.T) {
+// A whole batch must be written in a single WriteMessages call; kafka-go's writer
+// batches internally per partition, so splitting it here would only add round-trips.
+func TestKafkaProto_SingleWritePerBatch(t *testing.T) {
 	writer := &writerCapturer{}
-	exporter := KafkaProto{Writer: writer, Metrics: metrics.NoOp(), BatchMessages: 2, BatchSize: 1 << 20}
+	exporter := KafkaProto{Writer: writer, Metrics: metrics.NoOp()}
 	records := make([]*model.Record, 5)
 	for i := range records {
 		records[i] = &model.Record{Metrics: model.BpfFlowContent{FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{}}}
 	}
 	exporter.batchAndSubmit(records)
-	assert.Len(t, writer.calls, 3)
-	assert.Equal(t, []int{2, 2, 1}, writer.calls)
+	assert.Equal(t, []int{5}, writer.calls)
 	assert.Len(t, writer.messages, 5)
 }
 
-func TestKafkaProto_AsyncRetainsBatchBudgetUntilWriteCompletes(t *testing.T) {
-	writer := &blockingKafkaWriter{started: make(chan struct{}), continueWrite: make(chan struct{})}
+// The asynchronous queue is finite and the worker writes batches in order, so
+// a blocked write backpressures the queue instead of buffering without limit.
+func TestKafkaProto_AsyncQueueIsBounded(t *testing.T) {
+	writer := &blockingKafkaWriter{started: make(chan struct{}, 4), continueWrite: make(chan struct{})}
 	exporter := KafkaProto{
 		Writer:        writer,
 		Metrics:       metrics.NoOp(),
 		Async:         true,
-		QueueCapacity: 1,
+		QueueCapacity: 2,
 	}
-	input := make(chan *model.FlowBatch, 1)
-	released := make(chan struct{}, 1)
-	input <- model.NewFlowBatch([]*model.Record{{Metrics: model.BpfFlowContent{FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{}}}}, 100, func() { released <- struct{}{} })
+	input := make(chan []*model.Record, 3)
+	record := func() *model.Record {
+		return &model.Record{Metrics: model.BpfFlowContent{FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{}}}
+	}
+	input <- []*model.Record{record()}
+	input <- []*model.Record{record()}
 	close(input)
 	done := make(chan struct{})
 	go func() {
@@ -116,38 +124,48 @@ func TestKafkaProto_AsyncRetainsBatchBudgetUntilWriteCompletes(t *testing.T) {
 		close(done)
 	}()
 
+	// The first write starts and blocks the worker
 	select {
 	case <-writer.started:
 	case <-time.After(time.Second):
 		t.Fatal("Kafka write did not start")
 	}
+	// The queue accepts the second batch, but no further write happens while blocked
 	select {
-	case <-released:
-		t.Fatal("batch reservation released before Kafka write completed")
-	default:
+	case <-writer.started:
+		t.Fatal("worker wrote a second batch while the first write was blocked")
+	case <-time.After(50 * time.Millisecond):
 	}
+
 	close(writer.continueWrite)
-	select {
-	case <-released:
-	case <-time.After(time.Second):
-		t.Fatal("batch reservation was not released after Kafka write completed")
-	}
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("Kafka exporter did not stop after input closed")
+		t.Fatal("Kafka exporter did not drain and stop after input closed")
 	}
+	assert.Equal(t, 2, writer.writes())
 }
 
 type blockingKafkaWriter struct {
 	started       chan struct{}
 	continueWrite chan struct{}
+	mu            sync.Mutex
+	writeCount    int
 }
 
 func (w *blockingKafkaWriter) WriteMessages(context.Context, ...kafkago.Message) error {
+	w.mu.Lock()
+	w.writeCount++
+	w.mu.Unlock()
 	w.started <- struct{}{}
 	<-w.continueWrite
 	return nil
+}
+
+func (w *blockingKafkaWriter) writes() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writeCount
 }
 
 func TestIdenticalKeys(t *testing.T) {

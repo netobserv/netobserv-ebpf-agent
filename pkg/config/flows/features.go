@@ -27,8 +27,10 @@ type Features struct {
 	// KafkaBatchSize sets the limit, in bytes, of the maximum size of a request before being sent
 	// to a partition.
 	KafkaBatchSize int `env:"KAFKA_BATCH_SIZE" envDefault:"1048576"`
-	// KafkaAsync enables a bounded agent-owned queue for asynchronous Kafka writes. The
-	// underlying Kafka writer remains synchronous so queued batches stay within the byte budget.
+	// KafkaAsync enables a finite agent-owned queue for asynchronous Kafka writes. The
+	// underlying Kafka writer remains synchronous so queued batches stay bounded and
+	// write errors are reported instead of being silently buffered by kafka-go's
+	// unbounded asynchronous queue.
 	KafkaAsync bool `env:"KAFKA_ASYNC" envDefault:"true"`
 	// KafkaCompression sets the compression codec to be used to compress messages. The accepted
 	// values are: none (default), gzip, snappy, lz4, zstd.

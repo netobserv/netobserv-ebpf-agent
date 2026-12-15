@@ -28,43 +28,40 @@ type KafkaProto struct {
 	Metrics       *metrics.Metrics
 	Async         bool
 	QueueCapacity int
-	BatchMessages int
-	BatchSize     int
 }
 
-func (kp *KafkaProto) ExportFlows(input <-chan *model.FlowBatch) {
+func (kp *KafkaProto) ExportFlows(input <-chan []*model.Record) {
 	klog.Info("starting Kafka exporter")
 	if kp.Async {
 		kp.exportFlowsAsync(input)
 		return
 	}
-	for batch := range input {
-		kp.batchAndSubmit(batch.Records)
-		batch.Release()
+	for records := range input {
+		kp.batchAndSubmit(records)
 	}
 }
 
-// exportFlowsAsync keeps asynchronous handoff inside the agent's byte budget.
-// The worker uses synchronous Kafka writes and releases each batch only after
-// WriteMessages returns. The queue has a finite capacity; if it fills, reading
-// from the upstream exporter channel pauses and the shared limiter rejects new
-// batches instead of allowing Kafka's internal async queue to grow unbounded.
-func (kp *KafkaProto) exportFlowsAsync(input <-chan *model.FlowBatch) {
+// exportFlowsAsync submits batches to a finite agent-owned queue instead of relying on
+// kafka-go's own unbounded asynchronous queue. The worker performs a single synchronous
+// WriteMessages call per batch, so at most QueueCapacity queued batches plus the batch
+// being written are retained. When the queue is full, the upstream exporter channel
+// backpressures and the capacity limiter drops new batches instead of letting memory
+// grow unbounded.
+func (kp *KafkaProto) exportFlowsAsync(input <-chan []*model.Record) {
 	queueCapacity := kp.QueueCapacity
 	if queueCapacity < 1 {
 		queueCapacity = 1
 	}
-	queue := make(chan *model.FlowBatch, queueCapacity)
+	queue := make(chan []*model.Record, queueCapacity)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		for batch := range queue {
-			kp.batchAndSubmit(batch.Records)
-			batch.Release()
+		for records := range queue {
+			kp.batchAndSubmit(records)
 		}
 	}()
-	for batch := range input {
-		queue <- batch
+	for records := range input {
+		queue <- records
 	}
 	close(queue)
 	<-workerDone
@@ -85,16 +82,7 @@ func getFlowKey(record *model.Record) []byte {
 func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 	klog.Debugf("sending %d records", len(records))
 	conversionStarted := time.Now()
-	batchMessages := kp.BatchMessages
-	if batchMessages < 1 {
-		batchMessages = len(records)
-	}
-	batchSize := kp.BatchSize
-	if batchSize < 1 {
-		batchSize = 1 << 20
-	}
-	msgs := make([]kafkago.Message, 0, min(batchMessages, len(records)))
-	messageBytes := 0
+	msgs := make([]kafkago.Message, 0, len(records))
 	for _, record := range records {
 		pbBytes, err := proto.Marshal(pbflow.FlowToPB(record))
 		if err != nil {
@@ -102,27 +90,23 @@ func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 			kp.Metrics.Errors.WithErrorName(componentKafka, "CannotEncodeMessage", metrics.HighSeverity).Inc()
 			continue
 		}
-		message := kafkago.Message{Value: pbBytes, Key: getFlowKey(record)}
 		kp.Metrics.ProtoConversionBytes.WithLabelValues(componentKafka).Add(float64(len(pbBytes)))
 		kp.Metrics.ProtoConversionRecords.WithLabelValues(componentKafka).Inc()
-		messageSize := len(pbBytes) + len(message.Key)
-		if len(msgs) > 0 && (len(msgs) >= batchMessages || messageBytes+messageSize > batchSize) {
-			kp.writeMessages(msgs)
-			msgs = msgs[:0]
-			messageBytes = 0
-		}
-		msgs = append(msgs, message)
-		messageBytes += messageSize
+		msgs = append(msgs, kafkago.Message{Value: pbBytes, Key: getFlowKey(record)})
 	}
-	if len(msgs) > 0 {
-		kp.writeMessages(msgs)
-	}
+	kp.Metrics.ProtoConversionDuration.WithLabelValues(componentKafka).Observe(time.Since(conversionStarted).Seconds())
+
+	// Single write per batch: kafka-go's writer already batches internally per
+	// partition (BatchMessages/BatchSize), avoiding N round-trips per eviction.
+	kp.writeMessages(msgs)
 	kp.Metrics.EvictionCounter.WithSource(componentKafka).Inc()
 	kp.Metrics.EvictedFlowsCounter.WithSource(componentKafka).Add(float64(len(records)))
-	kp.Metrics.ProtoConversionDuration.WithLabelValues(componentKafka).Observe(time.Since(conversionStarted).Seconds())
 }
 
 func (kp *KafkaProto) writeMessages(msgs []kafkago.Message) {
+	if len(msgs) == 0 {
+		return
+	}
 	if err := kp.Writer.WriteMessages(context.TODO(), msgs...); err != nil {
 		klog.WithError(err).Error("can't write flow messages into Kafka")
 		kp.Metrics.Errors.WithErrorName(componentKafka, "CannotWriteMessage", metrics.HighSeverity).Inc()

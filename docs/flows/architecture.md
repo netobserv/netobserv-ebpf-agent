@@ -55,9 +55,11 @@ flowchart TD
 
 The fetcher returns the full flow map so it can join secondary per-flow maps. The atomic lookup-and-delete path also holds a temporary list of flow IDs while building that map.
 
-`MapTracer` creates full-eviction record, interface, and pointer slices. The capacity limiter splits an oversized flush into bounded views over the original record slice, reserves each part against the shared byte budget, and forwards parts to the exporter. Parts that cannot fit the active budget or exporter queue are dropped and counted.
+`MapTracer` forwards each eviction as a single record batch. The capacity limiter drops a batch when the exporter queue is full instead of blocking, so map draining is never delayed by a slow collector, and counts the loss in `dropped_flow_batches_total{reason=...}`.
 
-The gRPC exporter converts and sends protobuf records in `GRPC_MESSAGE_MAX_FLOWS` chunks. Each chunk is consumed before converting the next, while the input `[]*model.Record` batch remains live until export completes.
+The Kafka exporter keeps a finite agent-owned queue (bounded by `EXPORTER_BUFFER_LENGTH`): its worker marshals a batch and performs a single synchronous Kafka write per batch, bounding the records and serialized messages retained while kafka-go's own asynchronous queue stays disabled.
+
+The gRPC exporter converts and sends protobuf records in `GRPC_MESSAGE_MAX_FLOWS` chunks. Each chunk is consumed before converting the next, so the protobuf objects retained by the export path stay bounded even for large evictions.
 
 ## Userspace packages
 

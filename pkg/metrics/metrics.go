@@ -123,19 +123,9 @@ var (
 		TypeGauge,
 		"name",
 	)
-	flowBatchInFlightBytes = defineMetric(
-		"flow_batch_in_flight_bytes",
-		"Estimated bytes held by queued or currently exported flow batches",
-		TypeGauge,
-	)
-	flowBatchInFlightBatches = defineMetric(
-		"flow_batch_in_flight_batches",
-		"Number of queued or currently exported flow batches",
-		TypeGauge,
-	)
 	droppedFlowBatches = defineMetric(
 		"dropped_flow_batches_total",
-		"Number of flow batches rejected by the in-flight memory budget or exporter queue",
+		"Number of flow batches rejected because the exporter queue was full",
 		TypeCounter,
 		"reason",
 	)
@@ -162,16 +152,6 @@ var (
 		"Time spent converting flow records to protobuf",
 		TypeHistogram,
 		"exporter",
-	)
-	flowBatchAdmissionWaiters = defineMetric(
-		"flow_batch_admission_waiters",
-		"Flow batches currently waiting for byte-budget admission",
-		TypeGauge,
-	)
-	flowBatchAdmissionDurationSeconds = defineMetric(
-		"flow_batch_admission_duration_seconds",
-		"Time spent deciding flow-batch byte-budget admission",
-		TypeHistogram,
 	)
 	samplingInterval = defineMetric(
 		"sampling_rate",
@@ -238,24 +218,20 @@ type Metrics struct {
 	Settings *Settings
 
 	// Shared metrics:
-	EvictionCounter            *EvictionCounter
-	EvictedFlowsCounter        *EvictionCounter
-	EvictedPacketsCounter      *EvictionCounter
-	DroppedFlowsCounter        *EvictionCounter
-	FilteredPacketsCounter     *EvictionCounter
-	NetworkEventsCounter       *EvictionCounter
-	FlowBufferSizeGauge        *FlowBufferSizeGauge
-	FlowBatchInFlightBytes     prometheus.Gauge
-	FlowBatchInFlightBatches   prometheus.Gauge
-	DroppedFlowBatches         *prometheus.CounterVec
-	Errors                     *ErrorCounter
-	InterfaceEventsCounter     *InterfaceEventsCounter
-	OpenSSLDataEventsCounter   *OpenSSLDataEventsCounter
-	ProtoConversionBytes       *prometheus.CounterVec
-	ProtoConversionRecords     *prometheus.CounterVec
-	ProtoConversionDuration    *prometheus.HistogramVec
-	FlowBatchAdmissionWaiters  prometheus.Gauge
-	FlowBatchAdmissionDuration prometheus.Histogram
+	EvictionCounter          *EvictionCounter
+	EvictedFlowsCounter      *EvictionCounter
+	EvictedPacketsCounter    *EvictionCounter
+	DroppedFlowsCounter      *EvictionCounter
+	FilteredPacketsCounter   *EvictionCounter
+	NetworkEventsCounter     *EvictionCounter
+	FlowBufferSizeGauge      *FlowBufferSizeGauge
+	DroppedFlowBatches       *prometheus.CounterVec
+	Errors                   *ErrorCounter
+	InterfaceEventsCounter   *InterfaceEventsCounter
+	OpenSSLDataEventsCounter *OpenSSLDataEventsCounter
+	ProtoConversionBytes     *prometheus.CounterVec
+	ProtoConversionRecords   *prometheus.CounterVec
+	ProtoConversionDuration  *prometheus.HistogramVec
 }
 
 func NewMetrics(settings *Settings) *Metrics {
@@ -269,8 +245,6 @@ func NewMetrics(settings *Settings) *Metrics {
 	m.FilteredPacketsCounter = &EvictionCounter{vec: m.NewCounterVec(&filteredPackets)}
 	m.NetworkEventsCounter = &EvictionCounter{vec: m.NewCounterVec(&networkEvents)}
 	m.FlowBufferSizeGauge = &FlowBufferSizeGauge{vec: m.NewGaugeVec(&flowBufferSize)}
-	m.FlowBatchInFlightBytes = m.NewGauge(&flowBatchInFlightBytes)
-	m.FlowBatchInFlightBatches = m.NewGauge(&flowBatchInFlightBatches)
 	m.DroppedFlowBatches = m.NewCounterVec(&droppedFlowBatches)
 	m.Errors = &ErrorCounter{vec: m.NewCounterVec(&errorsCounter)}
 	m.InterfaceEventsCounter = newInterfaceEventsCounter(m.NewCounterVec(&interfaceEventsCounter), settings.Level)
@@ -278,8 +252,6 @@ func NewMetrics(settings *Settings) *Metrics {
 	m.ProtoConversionBytes = m.NewCounterVec(&protoConversionBytesTotal)
 	m.ProtoConversionRecords = m.NewCounterVec(&protoConversionRecordsTotal)
 	m.ProtoConversionDuration = m.NewHistogramVec(&protoConversionDurationSeconds, nil)
-	m.FlowBatchAdmissionWaiters = m.NewGauge(&flowBatchAdmissionWaiters)
-	m.FlowBatchAdmissionDuration = m.NewHistogram(&flowBatchAdmissionDurationSeconds, nil)
 	return m
 }
 

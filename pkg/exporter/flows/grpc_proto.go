@@ -78,7 +78,7 @@ func (g *GRPCProto) reconnect() error {
 
 // ExportFlows accepts slices of *model.Record by its input channel, converts them
 // to *pbflow.Records instances, and submits them to the collector.
-func (g *GRPCProto) ExportFlows(input <-chan *model.FlowBatch) {
+func (g *GRPCProto) ExportFlows(input <-chan []*model.Record) {
 	socket := utils.GetSocket(g.hostIP, g.hostPort)
 	log := glog.WithField("collector", socket)
 
@@ -105,9 +105,8 @@ func (g *GRPCProto) ExportFlows(input <-chan *model.FlowBatch) {
 			}
 		}()
 	}
-	for batch := range input {
-		g.sendBatch(batch.Records, log)
-		batch.Release()
+	for inputRecords := range input {
+		g.sendBatch(inputRecords, log)
 	}
 	if err := g.clientConn.Close(); err != nil {
 		log.WithError(err).Warn("couldn't close flow export client")
