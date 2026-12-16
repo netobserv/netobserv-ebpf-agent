@@ -22,7 +22,7 @@ import (
 
 	"github.com/netobserv/flowlogs-pipeline/pkg/api"
 	"github.com/netobserv/flowlogs-pipeline/pkg/config"
-	"github.com/netobserv/netobserv-ebpf-agent/pkg/decode"
+	"github.com/netobserv/netobserv-ebpf-agent/pkg/decode/flows"
 )
 
 type Decoder interface {
@@ -34,7 +34,7 @@ func GetDecoder(params api.Decoder) (Decoder, error) {
 	case api.DecoderJSON:
 		return NewJSON()
 	case api.DecoderProtobuf:
-		return decode.NewProtobuf()
+		return flows.NewProtobuf()
 	}
 	panic(fmt.Sprintf("`decode` type %s not defined", params.Type))
 }
