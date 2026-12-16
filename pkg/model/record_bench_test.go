@@ -44,7 +44,7 @@ func BenchmarkNewRecord(b *testing.B) {
 	var sink *Record
 	for i := 0; b.Loop(); i++ {
 		idx := i & 1023
-		sink = NewRecord(keys[idx], &contents[idx], now, mono, nil, nil)
+		sink = NewRecord(keys[idx], &contents[idx], now, mono, nil, nil, nil)
 	}
 	_ = sink
 }

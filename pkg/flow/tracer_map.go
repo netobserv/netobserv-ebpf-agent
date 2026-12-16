@@ -32,6 +32,7 @@ type MapTracer struct {
 	timeSpentinLookupAndDelete prometheus.Histogram
 	s                          *ovnobserv.SampleDecoder
 	udnEnabled                 bool
+	dropReasons                map[uint32]string
 }
 
 type mapFetcher interface {
@@ -40,7 +41,7 @@ type mapFetcher interface {
 }
 
 func NewMapTracer(fetcher mapFetcher, evictionTimeout, staleEntriesEvictTimeout time.Duration, m *metrics.Metrics,
-	s *ovnobserv.SampleDecoder, udnEnabled bool) *MapTracer {
+	s *ovnobserv.SampleDecoder, udnEnabled bool, dropReasons map[uint32]string) *MapTracer {
 	return &MapTracer{
 		mapFetcher:                 fetcher,
 		evictionTimeout:            evictionTimeout,
@@ -50,6 +51,7 @@ func NewMapTracer(fetcher mapFetcher, evictionTimeout, staleEntriesEvictTimeout 
 		timeSpentinLookupAndDelete: m.CreateTimeSpendInLookupAndDelete(),
 		s:                          s,
 		udnEnabled:                 udnEnabled,
+		dropReasons:                dropReasons,
 	}
 }
 
@@ -133,6 +135,7 @@ func (m *MapTracer) evictFlows(ctx context.Context, forceGC bool, forwardFlows c
 			uint64(monotonicTimeNow),
 			m.s,
 			udnCache,
+			m.dropReasons,
 		)
 		forwardingFlows = append(forwardingFlows, &recordsBacking[i])
 		i++

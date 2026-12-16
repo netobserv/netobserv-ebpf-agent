@@ -69,11 +69,12 @@ type Record struct {
 	ID      ebpf.FlowsBpfFlowId
 	Metrics BpfFlowContent
 
-	// TODO: redundant field from RecordMetrics. Reorganize structs
-	TimeFlowStart time.Time
-	TimeFlowEnd   time.Time
-	DNSLatency    time.Duration
-	Interfaces    []IntfDirUdn
+	// The following fields are calculated based on ID and/or Metrics, once and for all at Record creation time
+	TimeFlowStart          time.Time
+	TimeFlowEnd            time.Time
+	DNSLatency             time.Duration
+	Interfaces             []IntfDirUdn
+	PktDropLatestDropCause string
 	// AgentIP provides information about the source of the flow (the Agent that traced it)
 	AgentIP net.IP
 	// Calculated RTT which is set when record is created by calling NewRecord
@@ -88,9 +89,10 @@ func NewRecord(
 	monotonicCurrentTime uint64,
 	s SampleDecoder,
 	udnsCache map[string]string,
+	dropReasons map[uint32]string,
 ) *Record {
 	record := &Record{}
-	NewRecordInto(record, key, metrics, currentTime, monotonicCurrentTime, s, udnsCache)
+	NewRecordInto(record, key, metrics, currentTime, monotonicCurrentTime, s, udnsCache, dropReasons)
 	return record
 }
 
@@ -105,6 +107,7 @@ func NewRecordInto(
 	monotonicCurrentTime uint64,
 	s SampleDecoder,
 	udnsCache map[string]string,
+	dropReasons map[uint32]string,
 ) {
 	interfaces := dst.Interfaces[:0]
 	startDelta := time.Duration(monotonicCurrentTime - metrics.StartMonoTimeTs)
@@ -140,6 +143,9 @@ func NewRecordInto(
 			dst.DNSLatency = time.Duration(metrics.DNSMetrics.Latency)
 		}
 	}
+	if metrics.PktDropMetrics != nil && dropReasons != nil {
+		dst.PktDropLatestDropCause = dropReasons[metrics.PktDropMetrics.LatestDropCause]
+	}
 	if metrics.AdditionalMetrics != nil {
 		if metrics.AdditionalMetrics.FlowRtt != 0 {
 			dst.TimeFlowRtt = time.Duration(metrics.AdditionalMetrics.FlowRtt)
@@ -172,6 +178,8 @@ func NewRecordInto(
 							dst.Metrics.PktDropMetrics.Bytes = addUint16(dst.Metrics.PktDropMetrics.Bytes, metrics.NetworkEventsMetrics.Bytes[i])
 							dst.Metrics.PktDropMetrics.Packets = addUint16(dst.Metrics.PktDropMetrics.Packets, metrics.NetworkEventsMetrics.Packets[i])
 						}
+						// OVN codes are using the post-export resolver; reset the field in case there was also a kernel drop
+						dst.PktDropLatestDropCause = ""
 					}
 				}
 			}

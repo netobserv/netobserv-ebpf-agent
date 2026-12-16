@@ -130,13 +130,18 @@ func New(cfg *config.Agent) (*Agent, error) {
 		return nil, err
 	}
 
+	spec, err := btf.LoadKernelSpec()
+	if err != nil {
+		alog.WithError(err).Info("no kernel BTF available")
+	}
+
 	ebpfConfig := &tracerflows.FetcherConfig{
 		Agent:                *cfg,
 		EnableIngress:        ingress,
 		EnableEgress:         egress,
 		Debug:                debug,
 		FilterConfig:         filterRules,
-		IsNetNSCookieEnabled: cfg.Common.EnableSecondaryNetworks && isNetNSCookieSupported(),
+		IsNetNSCookieEnabled: cfg.Common.EnableSecondaryNetworks && isNetNSCookieSupported(spec),
 	}
 
 	fetcher, err := tracerflows.NewFetcher(ebpfConfig, m)
@@ -144,7 +149,8 @@ func New(cfg *config.Agent) (*Agent, error) {
 		return nil, err
 	}
 
-	return newAgent(ebpfConfig, m, fetcher, exportFunc, agentIP, s)
+	dropReasons := loadDropReasons(spec)
+	return newAgent(ebpfConfig, m, fetcher, exportFunc, agentIP, s, dropReasons)
 }
 
 // newAgent is a private constructor with injectable dependencies, usable for tests.
@@ -155,6 +161,7 @@ func newAgent(
 	exporter node.TerminalFunc[[]*model.Record],
 	agentIP net.IP,
 	s *ovnobserv.SampleDecoder,
+	dropReasons map[uint32]string,
 ) (*Agent, error) {
 	model.SetGlobalIP(agentIP)
 
@@ -169,7 +176,7 @@ func newAgent(
 	mapCapacityGauge := m.CreateBPFMapCapacity()
 	mapCapacityGauge.Set(float64(cfg.CacheMaxFlows))
 
-	mapTracer := flow.NewMapTracer(fetcher, cfg.CacheActiveTimeout, cfg.Flows.StaleEntriesEvictTimeout, m, s, cfg.Flows.EnableUDNMapping)
+	mapTracer := flow.NewMapTracer(fetcher, cfg.CacheActiveTimeout, cfg.Flows.StaleEntriesEvictTimeout, m, s, cfg.Flows.EnableUDNMapping, dropReasons)
 	var rbTracer *flow.RingBufTracer
 	if cfg.Flows.EnableFlowsRingbufFallback {
 		rbTracer = flow.NewRingBufTracer(fetcher, mapTracer, cfg.CacheActiveTimeout, m)
@@ -177,7 +184,7 @@ func newAgent(
 
 	var accounter *flow.Accounter
 	if rbTracer != nil {
-		accounter = flow.NewAccounter(cfg.CacheMaxFlows, cfg.CacheActiveTimeout, time.Now, monotime.Now, m, s, cfg.Flows.EnableUDNMapping)
+		accounter = flow.NewAccounter(cfg.CacheMaxFlows, cfg.CacheActiveTimeout, time.Now, monotime.Now, m, s, cfg.Flows.EnableUDNMapping, dropReasons)
 	}
 	limiter := flow.NewCapacityLimiter(m)
 
@@ -393,10 +400,9 @@ func (a *Agent) buildAndStartPipeline(ctx context.Context) (*node.Terminal[[]*mo
 // The eBPF side reads the device's namespace via bpf_cast_to_kern_ctx (kernel 6.3+) followed by
 // CO-RE reads of net_device.nd_net and net.net_cookie, so all three must be present in kernel BTF.
 // Probing BTF rather than comparing kernel versions means distro backports are picked up too.
-func isNetNSCookieSupported() bool {
-	spec, err := btf.LoadKernelSpec()
-	if err != nil {
-		alog.WithError(err).Info("no kernel BTF available, disabling netns cookie interface attribution")
+func isNetNSCookieSupported(spec *btf.Spec) bool {
+	if spec == nil {
+		alog.Info("disabling netns cookie interface attribution due to missing BTF information")
 		return false
 	}
 	var fn *btf.Func
@@ -427,4 +433,21 @@ func btfStructHasField(spec *btf.Spec, structName, field string) bool {
 		}
 	}
 	return false
+}
+
+func loadDropReasons(spec *btf.Spec) map[uint32]string {
+	if spec == nil {
+		alog.Info("using legacy drop reasons due to missing BTF information")
+		return nil
+	}
+	var enum *btf.Enum
+	if err := spec.TypeByName("skb_drop_reason", &enum); err != nil {
+		alog.WithError(err).Info("using legacy drop reasons due to missing skb_drop_reason in BTF")
+		return nil
+	}
+	m := make(map[uint32]string, len(enum.Values))
+	for _, v := range enum.Values { // btf.EnumValue{Name string, Value uint64}
+		m[uint32(v.Value)] = v.Name
+	}
+	return m
 }

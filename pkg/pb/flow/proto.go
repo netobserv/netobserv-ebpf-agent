@@ -113,6 +113,10 @@ func FlowToPB(fr *model.Record) *Record {
 		pbflowRecord.PktDropLatestFlags = uint32(fr.Metrics.PktDropMetrics.LatestFlags)
 		pbflowRecord.PktDropLatestState = uint32(fr.Metrics.PktDropMetrics.LatestState)
 		pbflowRecord.PktDropLatestDropCause = fr.Metrics.PktDropMetrics.LatestDropCause
+		if len(fr.PktDropLatestDropCause) > 0 {
+			// Drop cause mapping already done from agent side
+			pbflowRecord.PktDropLatestDropCauseStr = fr.PktDropLatestDropCause
+		}
 	}
 	if fr.Metrics.XlatMetrics != nil {
 		pbflowRecord.Xlat = &Xlat{
@@ -227,11 +231,12 @@ func PBToFlow(pb *Record) *model.Record {
 				IpsecEncryptedRet: pb.IpsecEncryptedRet,
 			},
 		},
-		TimeFlowStart: pb.TimeFlowStart.AsTime(),
-		TimeFlowEnd:   pb.TimeFlowEnd.AsTime(),
-		AgentIP:       pbIPToNetIP(pb.AgentIp),
-		TimeFlowRtt:   pb.TimeFlowRtt.AsDuration(),
-		DNSLatency:    pb.DnsLatency.AsDuration(),
+		TimeFlowStart:          pb.TimeFlowStart.AsTime(),
+		TimeFlowEnd:            pb.TimeFlowEnd.AsTime(),
+		AgentIP:                pbIPToNetIP(pb.AgentIp),
+		TimeFlowRtt:            pb.TimeFlowRtt.AsDuration(),
+		DNSLatency:             pb.DnsLatency.AsDuration(),
+		PktDropLatestDropCause: pb.PktDropLatestDropCauseStr,
 	}
 	if pb.SslMismatch {
 		out.Metrics.MiscFlags |= model.MiscFlagsSSLMismatch
