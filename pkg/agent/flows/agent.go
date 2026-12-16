@@ -261,7 +261,13 @@ func buildKafkaExporter(cfg *config.Agent, m *metrics.Metrics) (node.TerminalFun
 		}
 		transport.SASL = mechanism
 	}
+	queueCapacity := cfg.ExporterBufferLength
+	if queueCapacity == 0 {
+		queueCapacity = cfg.BuffersLength
+	}
 	return (&exporterflows.KafkaProto{
+		Async:         cfg.Flows.KafkaAsync,
+		QueueCapacity: queueCapacity,
 		Writer: &kafkago.Writer{
 			Addr:      kafkago.TCP(cfg.Flows.KafkaBrokers...),
 			Topic:     cfg.Flows.KafkaTopic,
@@ -278,10 +284,14 @@ func buildKafkaExporter(cfg *config.Agent, m *metrics.Metrics) (node.TerminalFun
 			// timeout throttling
 			// https://github.com/netobserv/flowlogs-pipeline/pull/233#discussion_r897830057
 			BatchTimeout: time.Nanosecond,
-			Async:        cfg.Flows.KafkaAsync,
-			Compression:  compression,
-			Transport:    &transport,
-			Balancer:     &kafkago.Hash{},
+			// The agent-owned queue bounds the number of record batches retained
+			// before the exporter; kafka-go's internal queue takes over once
+			// messages are serialized. Keeping the writer's asynchrony tied to
+			// KAFKA_ASYNC preserves main's memory behavior for the write path.
+			Async:       cfg.Flows.KafkaAsync,
+			Compression: compression,
+			Transport:   &transport,
+			Balancer:    &kafkago.Hash{},
 		},
 		Metrics: m,
 	}).ExportFlows, nil

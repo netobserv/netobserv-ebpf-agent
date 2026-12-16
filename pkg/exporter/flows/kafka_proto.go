@@ -2,6 +2,7 @@ package flows
 
 import (
 	"context"
+	"time"
 
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/metrics"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/model"
@@ -23,15 +24,47 @@ type kafkaWriter interface {
 // KafkaProto exports flows over Kafka, encoded as a protobuf that is understandable by the
 // Flowlogs-Pipeline collector
 type KafkaProto struct {
-	Writer  kafkaWriter
-	Metrics *metrics.Metrics
+	Writer        kafkaWriter
+	Metrics       *metrics.Metrics
+	Async         bool
+	QueueCapacity int
 }
 
 func (kp *KafkaProto) ExportFlows(input <-chan []*model.Record) {
 	klog.Info("starting Kafka exporter")
+	if kp.Async {
+		kp.exportFlowsAsync(input)
+		return
+	}
 	for records := range input {
 		kp.batchAndSubmit(records)
 	}
+}
+
+// exportFlowsAsync submits batches to a finite agent-owned queue. The worker
+// performs a single WriteMessages call per batch; whether that call blocks
+// depends on the kafka-go writer's own Async configuration, while the queue
+// bounds how many record batches can pile up in front of the exporter. When the
+// queue is full, the upstream exporter channel backpressures and the capacity
+// limiter drops new batches instead of letting memory grow unbounded.
+func (kp *KafkaProto) exportFlowsAsync(input <-chan []*model.Record) {
+	queueCapacity := kp.QueueCapacity
+	if queueCapacity < 1 {
+		queueCapacity = 1
+	}
+	queue := make(chan []*model.Record, queueCapacity)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		for records := range queue {
+			kp.batchAndSubmit(records)
+		}
+	}()
+	for records := range input {
+		queue <- records
+	}
+	close(queue)
+	<-workerDone
 }
 
 func getFlowKey(record *model.Record) []byte {
@@ -48,6 +81,7 @@ func getFlowKey(record *model.Record) []byte {
 
 func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 	klog.Debugf("sending %d records", len(records))
+	conversionStarted := time.Now()
 	msgs := make([]kafkago.Message, 0, len(records))
 	for _, record := range records {
 		pbBytes, err := proto.Marshal(pbflow.FlowToPB(record))
@@ -56,15 +90,27 @@ func (kp *KafkaProto) batchAndSubmit(records []*model.Record) {
 			kp.Metrics.Errors.WithErrorName(componentKafka, "CannotEncodeMessage", metrics.HighSeverity).Inc()
 			continue
 		}
+		kp.Metrics.ProtoConversionBytes.WithLabelValues(componentKafka).Add(float64(len(pbBytes)))
+		kp.Metrics.ProtoConversionRecords.WithLabelValues(componentKafka).Inc()
 		msgs = append(msgs, kafkago.Message{Value: pbBytes, Key: getFlowKey(record)})
 	}
+	kp.Metrics.ProtoConversionDuration.WithLabelValues(componentKafka).Observe(time.Since(conversionStarted).Seconds())
 
-	if err := kp.Writer.WriteMessages(context.TODO(), msgs...); err != nil {
-		klog.WithError(err).Error("can't write messages into Kafka")
-		kp.Metrics.Errors.WithErrorName(componentKafka, "CannotWriteMessage", metrics.HighSeverity).Inc()
-	}
+	// Single write per batch: kafka-go's writer already batches internally per
+	// partition (BatchMessages/BatchSize), avoiding N round-trips per eviction.
+	kp.writeMessages(msgs)
 	kp.Metrics.EvictionCounter.WithSource(componentKafka).Inc()
 	kp.Metrics.EvictedFlowsCounter.WithSource(componentKafka).Add(float64(len(records)))
+}
+
+func (kp *KafkaProto) writeMessages(msgs []kafkago.Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	if err := kp.Writer.WriteMessages(context.TODO(), msgs...); err != nil {
+		klog.WithError(err).Error("can't write flow messages into Kafka")
+		kp.Metrics.Errors.WithErrorName(componentKafka, "CannotWriteMessage", metrics.HighSeverity).Inc()
+	}
 }
 
 type JSONRecord struct {

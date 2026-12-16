@@ -8,6 +8,7 @@ import (
 	"github.com/netobserv/gopipes/pkg/node"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/metrics"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/model"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +17,7 @@ const limiterLen = 50
 
 func TestCapacityLimiter_NoDrop(t *testing.T) {
 	// GIVEN a limiter-enabled pipeline
-	pipeIn, pipeOut := capacityLimiterPipe()
+	pipeIn, pipeOut := capacityLimiterPipe(metrics.NoOp())
 
 	// WHEN it buffers less elements than its maximum capacity
 	for i := 0; i < limiterLen-1; i++ {
@@ -41,7 +42,8 @@ func TestCapacityLimiter_NoDrop(t *testing.T) {
 
 func TestCapacityLimiter_Drop(t *testing.T) {
 	// GIVEN a limiter-enabled pipeline
-	pipeIn, pipeOut := capacityLimiterPipe()
+	m := metrics.NoOp()
+	pipeIn, pipeOut := capacityLimiterPipe(m)
 
 	// WHEN it receives more elements than its maximum capacity
 	// (it's not blocking)
@@ -67,9 +69,12 @@ func TestCapacityLimiter_Drop(t *testing.T) {
 	default:
 		// ok!
 	}
+
+	// AND the dropped batch is accounted with its reason
+	assert.Equal(t, float64(2), metricFloat(t, m.DroppedFlowBatches.WithLabelValues("exporter_queue_full")))
 }
 
-func capacityLimiterPipe() (chan<- []*model.Record, <-chan []*model.Record) {
+func capacityLimiterPipe(m *metrics.Metrics) (chan<- []*model.Record, <-chan []*model.Record) {
 	inCh, outCh := make(chan []*model.Record), make(chan []*model.Record)
 
 	init := node.AsInit(func(initOut chan<- []*model.Record) {
@@ -77,7 +82,7 @@ func capacityLimiterPipe() (chan<- []*model.Record, <-chan []*model.Record) {
 			initOut <- i
 		}
 	})
-	limiter := node.AsMiddle((NewCapacityLimiter(metrics.NoOp())).Limit)
+	limiter := node.AsMiddle((NewCapacityLimiter(m)).Limit)
 	term := node.AsTerminal(func(termIn <-chan []*model.Record) {
 		// Let records accumulate in the channel, and release only when the flow stops growing
 		prev := -1
@@ -103,4 +108,14 @@ func capacityLimiterPipe() (chan<- []*model.Record, <-chan []*model.Record) {
 	init.Start()
 
 	return inCh, outCh
+}
+
+func metricFloat(t *testing.T, metric interface{ Write(*dto.Metric) error }) float64 {
+	t.Helper()
+	data := &dto.Metric{}
+	require.NoError(t, metric.Write(data))
+	if data.Gauge != nil {
+		return data.Gauge.GetValue()
+	}
+	return data.Counter.GetValue()
 }

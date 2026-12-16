@@ -122,9 +122,16 @@ so no user should need to change them.
 * `EXPORTER_BUFFER_LENGTH` (default: value of `BUFFERS_LENGTH`) establishes the length of the buffer
   of flow batches (not individual flows) that can be accumulated before the Kafka or GRPC exporter.
   When this buffer is full (e.g. because the Kafka or GRPC endpoint is slow), incoming flow batches
-  will be dropped. If unset, its value is the same as the BUFFERS_LENGTH property.
-* `KAFKA_ASYNC` (default: `true`). If `true`, the message writing process will never block. It also
-  means that errors are ignored since the caller will not receive the returned value.
+  will be dropped. If unset, its value is the same as `BUFFERS_LENGTH`.
+* `KAFKA_ASYNC` (default: `true`). Enables a finite agent-owned queue for asynchronous
+  Kafka writes; the kafka-go writer also buffers asynchronously once messages are
+  serialized, matching upstream main's write behavior. When the exporter's own queue
+  is full, the exporter stops taking further batches from the pipeline; the capacity
+  limiter drops a batch — and counts it in
+  `ebpf_agent_dropped_flow_batches_total{reason="exporter_queue_full"}` (the
+  `ebpf_agent_` part is the default `METRICS_PREFIX`, which is configurable) — only
+  when its output channel in front of the exporter is full as well.
+  Note that with asynchronous writes, produce errors are not reported to the agent.
 * `LISTEN_INTERFACES` (default: `watch`). Mechanism used by the agent to listen for added or removed
   network interfaces. Accepted values are:
   - `watch`: interfaces are traced immediately after they are created. This is

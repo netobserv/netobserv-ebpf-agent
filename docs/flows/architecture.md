@@ -51,6 +51,16 @@ flowchart TD
     CL --> |"chan []*model.Record"| EX("exporter.GRPC<br/>or Kafka<br/>or direct-flp")
 ```
 
+## Flow eviction and export batching
+
+The fetcher returns the full flow map so it can join secondary per-flow maps. The atomic lookup-and-delete path also holds a temporary list of flow IDs while building that map.
+
+`MapTracer` forwards each eviction as a single record batch. The capacity limiter drops a batch when its output channel to the exporter is full instead of blocking, so map draining is never delayed by a slow collector, and counts the loss in `ebpf_agent_dropped_flow_batches_total{reason="exporter_queue_full"}` (prefixed by `METRICS_PREFIX`).
+
+The Kafka exporter keeps a finite agent-owned queue (sized by `EXPORTER_BUFFER_LENGTH`): its worker marshals a batch and issues a single `WriteMessages` per batch. The kafka-go writer's own asynchrony follows `KAFKA_ASYNC`; with asynchronous writes (the default), serialized messages are buffered inside kafka-go exactly as on main. The agent-owned buffers bound the retained record batches: the limiter input channel (`BUFFERS_LENGTH`), the exporter channel (`EXPORTER_BUFFER_LENGTH`), and the worker queue (`EXPORTER_BUFFER_LENGTH`), plus the batch currently being written. The limiter drops a batch once the exporter channel is full, so a slow collector degrades to counted loss instead of unbounded batch retention.
+
+The gRPC exporter converts and sends protobuf records in `GRPC_MESSAGE_MAX_FLOWS` chunks. Each chunk is consumed before converting the next, so the protobuf objects retained by the export path stay bounded even for large evictions. Conversion time is accumulated separately from the synchronous `Send`, so a slow collector does not inflate the conversion metric.
+
 ## Userspace packages
 
 | Package | Role |

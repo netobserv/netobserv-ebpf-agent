@@ -32,6 +32,7 @@ func (c *CapacityLimiter) Limit(in <-chan []*model.Record, out chan<- []*model.R
 			out <- i
 		} else {
 			c.metrics.DroppedFlowsCounter.WithSourceAndReason("limiter", "full").Add(float64(len(i)))
+			c.metrics.DroppedFlowBatches.WithLabelValues("exporter_queue_full").Inc()
 			c.droppedFlows += len(i)
 		}
 	}

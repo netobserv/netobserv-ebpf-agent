@@ -15,6 +15,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
+	"google.golang.org/protobuf/proto"
 )
 
 var glog = logrus.WithField("component", "exporter/GRPCProto")
@@ -116,16 +117,26 @@ func (g *GRPCProto) ExportFlows(input <-chan []*model.Record) {
 func (g *GRPCProto) sendBatch(batch []*model.Record, log *logrus.Entry) {
 	g.m.RLock()
 	defer g.m.RUnlock()
+	intervalStart := time.Now()
+	var conversionTime time.Duration
 	g.metrics.EvictionCounter.WithSource(componentGRPC).Inc()
-	for _, pbRecords := range pbflow.FlowsToPB(batch, g.maxFlowsPerMessage) {
+	pbflow.ForEachFlowBatch(batch, g.maxFlowsPerMessage, func(pbRecords *pbflow.Records) {
+		// Conversion of this chunk happened between intervalStart and now.
+		// Sending is deliberately excluded: a slow collector must not
+		// inflate the conversion metric (Kafka excludes its write too).
+		conversionTime += time.Since(intervalStart)
 		log.Debugf("sending %d records", len(pbRecords.Entries))
+		g.metrics.ProtoConversionBytes.WithLabelValues(componentGRPC).Add(float64(proto.Size(pbRecords)))
+		g.metrics.ProtoConversionRecords.WithLabelValues(componentGRPC).Add(float64(len(pbRecords.Entries)))
 		if _, err := g.clientConn.Client().Send(context.TODO(), pbRecords); err != nil {
 			g.metrics.Errors.WithErrorName(componentGRPC, "CannotWriteMessage", metrics.HighSeverity).Inc()
 			log.WithError(err).Error("couldn't send flow records to collector")
 		}
 		g.batchCounterMetric.Inc()
 		g.metrics.EvictedFlowsCounter.WithSource(componentGRPC).Add(float64(len(pbRecords.Entries)))
-	}
+		intervalStart = time.Now()
+	})
+	g.metrics.ProtoConversionDuration.WithLabelValues(componentGRPC).Observe(conversionTime.Seconds())
 }
 
 func randomizeTimer(cfg *config.Agent) time.Duration {

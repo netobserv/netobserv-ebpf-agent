@@ -123,10 +123,34 @@ var (
 		TypeGauge,
 		"name",
 	)
+	droppedFlowBatches = defineMetric(
+		"dropped_flow_batches_total",
+		"Number of flow batches rejected because the exporter queue was full",
+		TypeCounter,
+		"reason",
+	)
 	exportedBatchCounterTotal = defineMetric(
 		"exported_batch_total",
 		"Exported batches",
 		TypeCounter,
+		"exporter",
+	)
+	protoConversionBytesTotal = defineMetric(
+		"proto_conversion_bytes_total",
+		"Serialized protobuf bytes produced by flow conversion",
+		TypeCounter,
+		"exporter",
+	)
+	protoConversionRecordsTotal = defineMetric(
+		"proto_conversion_records_total",
+		"Flow records converted to protobuf",
+		TypeCounter,
+		"exporter",
+	)
+	protoConversionDurationSeconds = defineMetric(
+		"proto_conversion_duration_seconds",
+		"Time spent converting flow records to protobuf",
+		TypeHistogram,
 		"exporter",
 	)
 	samplingInterval = defineMetric(
@@ -201,9 +225,13 @@ type Metrics struct {
 	FilteredPacketsCounter   *EvictionCounter
 	NetworkEventsCounter     *EvictionCounter
 	FlowBufferSizeGauge      *FlowBufferSizeGauge
+	DroppedFlowBatches       *prometheus.CounterVec
 	Errors                   *ErrorCounter
 	InterfaceEventsCounter   *InterfaceEventsCounter
 	OpenSSLDataEventsCounter *OpenSSLDataEventsCounter
+	ProtoConversionBytes     *prometheus.CounterVec
+	ProtoConversionRecords   *prometheus.CounterVec
+	ProtoConversionDuration  *prometheus.HistogramVec
 }
 
 func NewMetrics(settings *Settings) *Metrics {
@@ -217,9 +245,13 @@ func NewMetrics(settings *Settings) *Metrics {
 	m.FilteredPacketsCounter = &EvictionCounter{vec: m.NewCounterVec(&filteredPackets)}
 	m.NetworkEventsCounter = &EvictionCounter{vec: m.NewCounterVec(&networkEvents)}
 	m.FlowBufferSizeGauge = &FlowBufferSizeGauge{vec: m.NewGaugeVec(&flowBufferSize)}
+	m.DroppedFlowBatches = m.NewCounterVec(&droppedFlowBatches)
 	m.Errors = &ErrorCounter{vec: m.NewCounterVec(&errorsCounter)}
 	m.InterfaceEventsCounter = newInterfaceEventsCounter(m.NewCounterVec(&interfaceEventsCounter), settings.Level)
 	m.OpenSSLDataEventsCounter = &OpenSSLDataEventsCounter{vec: m.NewCounterVec(&opensslDataEventsCounter)}
+	m.ProtoConversionBytes = m.NewCounterVec(&protoConversionBytesTotal)
+	m.ProtoConversionRecords = m.NewCounterVec(&protoConversionRecordsTotal)
+	m.ProtoConversionDuration = m.NewHistogramVec(&protoConversionDurationSeconds, nil)
 	return m
 }
 
@@ -312,6 +344,18 @@ func (m *Metrics) NewHistogram(def *MetricDefinition, buckets []float64, labels 
 	})
 	m.register(c, fullName)
 	return c
+}
+
+func (m *Metrics) NewHistogramVec(def *MetricDefinition, buckets []float64) *prometheus.HistogramVec {
+	verifyMetricType(def, TypeHistogram)
+	fullName := m.Settings.Prefix + def.Name
+	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    fullName,
+		Help:    def.Help,
+		Buckets: buckets,
+	}, def.Labels)
+	m.register(h, fullName)
+	return h
 }
 
 // EvictionCounter provides syntactic sugar hidding prom's counter for eviction purpose
