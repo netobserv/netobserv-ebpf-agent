@@ -418,7 +418,7 @@ github.com/pierrec/lz4/v4/internal/lz4block
 github.com/pierrec/lz4/v4/internal/lz4errors
 github.com/pierrec/lz4/v4/internal/lz4stream
 github.com/pierrec/lz4/v4/internal/xxh32
-# github.com/pion/dtls/v3 v3.1.8
+# github.com/pion/dtls/v3 v3.1.14
 ## explicit; go 1.24.0
 github.com/pion/dtls/v3
 github.com/pion/dtls/v3/internal/ciphersuite
@@ -444,11 +444,11 @@ github.com/pion/dtls/v3/pkg/protocol/recordlayer
 # github.com/pion/logging v0.2.4
 ## explicit; go 1.20
 github.com/pion/logging
-# github.com/pion/transport/v4 v4.0.2
+# github.com/pion/transport/v5 v5.0.0
 ## explicit; go 1.24.0
-github.com/pion/transport/v4/deadline
-github.com/pion/transport/v4/netctx
-github.com/pion/transport/v4/replaydetector
+github.com/pion/transport/v5/deadline
+github.com/pion/transport/v5/netctx
+github.com/pion/transport/v5/replaydetector
 # github.com/pkg/errors v0.9.1
 ## explicit
 github.com/pkg/errors
