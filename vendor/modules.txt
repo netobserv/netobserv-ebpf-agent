@@ -294,7 +294,7 @@ github.com/munnerz/goautoneg
 # github.com/mwitkow/go-conntrack v0.0.0-20190716064945-2f068394615f
 ## explicit
 github.com/mwitkow/go-conntrack
-# github.com/netobserv/flowlogs-pipeline v1.12.0-community.0.20260901145451-c8613bab4412 => github.com/jotak/flowlogs-pipeline v0.0.0-20261216134511-eebda446ad8f
+# github.com/netobserv/flowlogs-pipeline v1.12.0-community.0.20261216143029-8ddf0d87ee82
 ## explicit; go 1.26.7
 github.com/netobserv/flowlogs-pipeline/pkg/api
 github.com/netobserv/flowlogs-pipeline/pkg/config
@@ -1416,4 +1416,3 @@ sigs.k8s.io/structured-merge-diff/v6/value
 ## explicit; go 1.22
 sigs.k8s.io/yaml
 # github.com/vmware/go-ipfix => github.com/jotak/go-ipfix v0.0.0-20261027094647-4e2ab85ff333
-# github.com/netobserv/flowlogs-pipeline => github.com/jotak/flowlogs-pipeline v0.0.0-20261216134511-eebda446ad8f
