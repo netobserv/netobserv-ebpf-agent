@@ -101,49 +101,68 @@ func TestKafkaProto_SingleWritePerBatch(t *testing.T) {
 	assert.Len(t, writer.messages, 5)
 }
 
-// The asynchronous queue is finite and the worker writes batches in order, so
-// a blocked write backpressures the queue instead of buffering without limit.
+// The queue is finite and its worker writes batches in order; once the worker
+// is blocked and the queue is full, the feeder must stop accepting batches
+// instead of buffering without limit.
 func TestKafkaProto_AsyncQueueIsBounded(t *testing.T) {
-	writer := &blockingKafkaWriter{started: make(chan struct{}, 4), continueWrite: make(chan struct{})}
+	writer := &blockingKafkaWriter{started: make(chan struct{}, 8), continueWrite: make(chan struct{})}
 	exporter := KafkaProto{
 		Writer:        writer,
 		Metrics:       metrics.NoOp(),
 		Async:         true,
 		QueueCapacity: 2,
 	}
-	input := make(chan []*model.Record, 3)
+	// Unbuffered input: the feeder holds at most one batch while enqueueing.
+	input := make(chan []*model.Record)
 	record := func() *model.Record {
 		return &model.Record{Metrics: model.BpfFlowContent{FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{}}}
 	}
-	input <- []*model.Record{record()}
-	input <- []*model.Record{record()}
-	close(input)
 	done := make(chan struct{})
 	go func() {
 		exporter.ExportFlows(input)
 		close(done)
 	}()
 
-	// The first write starts and blocks the worker
+	// First batch reaches the worker and blocks inside the write.
+	input <- []*model.Record{record()}
 	select {
 	case <-writer.started:
 	case <-time.After(time.Second):
 		t.Fatal("Kafka write did not start")
 	}
-	// The queue accepts the second batch, but no further write happens while blocked
+	// Fill the two queue slots.
+	input <- []*model.Record{record()}
+	input <- []*model.Record{record()}
+	// The feeder accepts one more batch and blocks enqueueing it (queue full).
+	input <- []*model.Record{record()}
+
+	// The next send must not complete: the feeder is still blocked on the full queue.
+	blocked := make(chan struct{})
+	go func() {
+		input <- []*model.Record{record()}
+		close(blocked)
+	}()
 	select {
-	case <-writer.started:
-		t.Fatal("worker wrote a second batch while the first write was blocked")
-	case <-time.After(50 * time.Millisecond):
+	case <-blocked:
+		t.Fatal("exporter accepted a batch while the queue was full")
+	case <-time.After(200 * time.Millisecond):
+		// ok: bounded
 	}
 
+	// Release the writer: everything drains and ExportFlows finishes.
 	close(writer.continueWrite)
 	select {
-	case <-done:
+	case <-blocked:
 	case <-time.After(time.Second):
+		t.Fatal("blocked send never completed after the writer was released")
+	}
+	close(input)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
 		t.Fatal("Kafka exporter did not drain and stop after input closed")
 	}
-	assert.Equal(t, 2, writer.writes())
+	assert.Equal(t, 5, writer.writes())
 }
 
 type blockingKafkaWriter struct {
