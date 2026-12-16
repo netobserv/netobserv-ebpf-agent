@@ -76,6 +76,7 @@ message Record {
   uint32 tls_cipher_suite = 36;
   uint32 tls_key_share = 37;
   Quic quic = 38;
+  string pkt_drop_latest_drop_cause_str = 39;
 }
 
 message DataLink {

@@ -274,35 +274,36 @@ type Record struct {
 	// Deprecated / unused
 	Duplicate bool `protobuf:"varint,11,opt,name=duplicate,proto3" json:"duplicate,omitempty"`
 	// Agent IP address to help identifying the source of the flow
-	AgentIp                *IP                  `protobuf:"bytes,12,opt,name=agent_ip,json=agentIp,proto3" json:"agent_ip,omitempty"`
-	Flags                  uint32               `protobuf:"varint,13,opt,name=flags,proto3" json:"flags,omitempty"`
-	IcmpType               uint32               `protobuf:"varint,14,opt,name=icmp_type,json=icmpType,proto3" json:"icmp_type,omitempty"`
-	IcmpCode               uint32               `protobuf:"varint,15,opt,name=icmp_code,json=icmpCode,proto3" json:"icmp_code,omitempty"`
-	PktDropBytes           uint64               `protobuf:"varint,16,opt,name=pkt_drop_bytes,json=pktDropBytes,proto3" json:"pkt_drop_bytes,omitempty"`
-	PktDropPackets         uint64               `protobuf:"varint,17,opt,name=pkt_drop_packets,json=pktDropPackets,proto3" json:"pkt_drop_packets,omitempty"`
-	PktDropLatestFlags     uint32               `protobuf:"varint,18,opt,name=pkt_drop_latest_flags,json=pktDropLatestFlags,proto3" json:"pkt_drop_latest_flags,omitempty"`
-	PktDropLatestState     uint32               `protobuf:"varint,19,opt,name=pkt_drop_latest_state,json=pktDropLatestState,proto3" json:"pkt_drop_latest_state,omitempty"`
-	PktDropLatestDropCause uint32               `protobuf:"varint,20,opt,name=pkt_drop_latest_drop_cause,json=pktDropLatestDropCause,proto3" json:"pkt_drop_latest_drop_cause,omitempty"`
-	DnsId                  uint32               `protobuf:"varint,21,opt,name=dns_id,json=dnsId,proto3" json:"dns_id,omitempty"`
-	DnsFlags               uint32               `protobuf:"varint,22,opt,name=dns_flags,json=dnsFlags,proto3" json:"dns_flags,omitempty"`
-	DnsLatency             *durationpb.Duration `protobuf:"bytes,23,opt,name=dns_latency,json=dnsLatency,proto3" json:"dns_latency,omitempty"`
-	TimeFlowRtt            *durationpb.Duration `protobuf:"bytes,24,opt,name=time_flow_rtt,json=timeFlowRtt,proto3" json:"time_flow_rtt,omitempty"`
-	DnsErrno               uint32               `protobuf:"varint,25,opt,name=dns_errno,json=dnsErrno,proto3" json:"dns_errno,omitempty"`
-	DupList                []*DupMapEntry       `protobuf:"bytes,26,rep,name=dup_list,json=dupList,proto3" json:"dup_list,omitempty"`
-	NetworkEventsMetadata  []*NetworkEvent      `protobuf:"bytes,27,rep,name=network_events_metadata,json=networkEventsMetadata,proto3" json:"network_events_metadata,omitempty"`
-	Xlat                   *Xlat                `protobuf:"bytes,28,opt,name=xlat,proto3" json:"xlat,omitempty"`
-	Sampling               uint32               `protobuf:"varint,29,opt,name=sampling,proto3" json:"sampling,omitempty"`
-	IpsecEncrypted         uint32               `protobuf:"varint,30,opt,name=ipsec_encrypted,json=ipsecEncrypted,proto3" json:"ipsec_encrypted,omitempty"`
-	IpsecEncryptedRet      int32                `protobuf:"varint,31,opt,name=ipsec_encrypted_ret,json=ipsecEncryptedRet,proto3" json:"ipsec_encrypted_ret,omitempty"`
-	DnsName                string               `protobuf:"bytes,32,opt,name=dns_name,json=dnsName,proto3" json:"dns_name,omitempty"`
-	SslVersion             uint32               `protobuf:"varint,33,opt,name=ssl_version,json=sslVersion,proto3" json:"ssl_version,omitempty"`
-	SslMismatch            bool                 `protobuf:"varint,34,opt,name=ssl_mismatch,json=sslMismatch,proto3" json:"ssl_mismatch,omitempty"`
-	TlsTypes               uint32               `protobuf:"varint,35,opt,name=tls_types,json=tlsTypes,proto3" json:"tls_types,omitempty"`
-	TlsCipherSuite         uint32               `protobuf:"varint,36,opt,name=tls_cipher_suite,json=tlsCipherSuite,proto3" json:"tls_cipher_suite,omitempty"`
-	TlsKeyShare            uint32               `protobuf:"varint,37,opt,name=tls_key_share,json=tlsKeyShare,proto3" json:"tls_key_share,omitempty"`
-	Quic                   *Quic                `protobuf:"bytes,38,opt,name=quic,proto3" json:"quic,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	AgentIp                   *IP                  `protobuf:"bytes,12,opt,name=agent_ip,json=agentIp,proto3" json:"agent_ip,omitempty"`
+	Flags                     uint32               `protobuf:"varint,13,opt,name=flags,proto3" json:"flags,omitempty"`
+	IcmpType                  uint32               `protobuf:"varint,14,opt,name=icmp_type,json=icmpType,proto3" json:"icmp_type,omitempty"`
+	IcmpCode                  uint32               `protobuf:"varint,15,opt,name=icmp_code,json=icmpCode,proto3" json:"icmp_code,omitempty"`
+	PktDropBytes              uint64               `protobuf:"varint,16,opt,name=pkt_drop_bytes,json=pktDropBytes,proto3" json:"pkt_drop_bytes,omitempty"`
+	PktDropPackets            uint64               `protobuf:"varint,17,opt,name=pkt_drop_packets,json=pktDropPackets,proto3" json:"pkt_drop_packets,omitempty"`
+	PktDropLatestFlags        uint32               `protobuf:"varint,18,opt,name=pkt_drop_latest_flags,json=pktDropLatestFlags,proto3" json:"pkt_drop_latest_flags,omitempty"`
+	PktDropLatestState        uint32               `protobuf:"varint,19,opt,name=pkt_drop_latest_state,json=pktDropLatestState,proto3" json:"pkt_drop_latest_state,omitempty"`
+	PktDropLatestDropCause    uint32               `protobuf:"varint,20,opt,name=pkt_drop_latest_drop_cause,json=pktDropLatestDropCause,proto3" json:"pkt_drop_latest_drop_cause,omitempty"`
+	DnsId                     uint32               `protobuf:"varint,21,opt,name=dns_id,json=dnsId,proto3" json:"dns_id,omitempty"`
+	DnsFlags                  uint32               `protobuf:"varint,22,opt,name=dns_flags,json=dnsFlags,proto3" json:"dns_flags,omitempty"`
+	DnsLatency                *durationpb.Duration `protobuf:"bytes,23,opt,name=dns_latency,json=dnsLatency,proto3" json:"dns_latency,omitempty"`
+	TimeFlowRtt               *durationpb.Duration `protobuf:"bytes,24,opt,name=time_flow_rtt,json=timeFlowRtt,proto3" json:"time_flow_rtt,omitempty"`
+	DnsErrno                  uint32               `protobuf:"varint,25,opt,name=dns_errno,json=dnsErrno,proto3" json:"dns_errno,omitempty"`
+	DupList                   []*DupMapEntry       `protobuf:"bytes,26,rep,name=dup_list,json=dupList,proto3" json:"dup_list,omitempty"`
+	NetworkEventsMetadata     []*NetworkEvent      `protobuf:"bytes,27,rep,name=network_events_metadata,json=networkEventsMetadata,proto3" json:"network_events_metadata,omitempty"`
+	Xlat                      *Xlat                `protobuf:"bytes,28,opt,name=xlat,proto3" json:"xlat,omitempty"`
+	Sampling                  uint32               `protobuf:"varint,29,opt,name=sampling,proto3" json:"sampling,omitempty"`
+	IpsecEncrypted            uint32               `protobuf:"varint,30,opt,name=ipsec_encrypted,json=ipsecEncrypted,proto3" json:"ipsec_encrypted,omitempty"`
+	IpsecEncryptedRet         int32                `protobuf:"varint,31,opt,name=ipsec_encrypted_ret,json=ipsecEncryptedRet,proto3" json:"ipsec_encrypted_ret,omitempty"`
+	DnsName                   string               `protobuf:"bytes,32,opt,name=dns_name,json=dnsName,proto3" json:"dns_name,omitempty"`
+	SslVersion                uint32               `protobuf:"varint,33,opt,name=ssl_version,json=sslVersion,proto3" json:"ssl_version,omitempty"`
+	SslMismatch               bool                 `protobuf:"varint,34,opt,name=ssl_mismatch,json=sslMismatch,proto3" json:"ssl_mismatch,omitempty"`
+	TlsTypes                  uint32               `protobuf:"varint,35,opt,name=tls_types,json=tlsTypes,proto3" json:"tls_types,omitempty"`
+	TlsCipherSuite            uint32               `protobuf:"varint,36,opt,name=tls_cipher_suite,json=tlsCipherSuite,proto3" json:"tls_cipher_suite,omitempty"`
+	TlsKeyShare               uint32               `protobuf:"varint,37,opt,name=tls_key_share,json=tlsKeyShare,proto3" json:"tls_key_share,omitempty"`
+	Quic                      *Quic                `protobuf:"bytes,38,opt,name=quic,proto3" json:"quic,omitempty"`
+	PktDropLatestDropCauseStr string               `protobuf:"bytes,39,opt,name=pkt_drop_latest_drop_cause_str,json=pktDropLatestDropCauseStr,proto3" json:"pkt_drop_latest_drop_cause_str,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Record) Reset() {
@@ -599,6 +600,13 @@ func (x *Record) GetQuic() *Quic {
 		return x.Quic
 	}
 	return nil
+}
+
+func (x *Record) GetPktDropLatestDropCauseStr() string {
+	if x != nil {
+		return x.PktDropLatestDropCauseStr
+	}
+	return ""
 }
 
 type DataLink struct {
@@ -1009,7 +1017,7 @@ const file_proto_flow_proto_rawDesc = "" +
 	"\x06events\x18\x01 \x03(\v2 .pbflow.NetworkEvent.EventsEntryR\x06events\x1a9\n" +
 	"\vEventsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8d\f\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd0\f\n" +
 	"\x06Record\x12!\n" +
 	"\feth_protocol\x18\x01 \x01(\rR\vethProtocol\x12/\n" +
 	"\tdirection\x18\x02 \x01(\x0e2\x11.pbflow.DirectionR\tdirection\x12B\n" +
@@ -1052,7 +1060,8 @@ const file_proto_flow_proto_rawDesc = "" +
 	"\ttls_types\x18# \x01(\rR\btlsTypes\x12(\n" +
 	"\x10tls_cipher_suite\x18$ \x01(\rR\x0etlsCipherSuite\x12\"\n" +
 	"\rtls_key_share\x18% \x01(\rR\vtlsKeyShare\x12 \n" +
-	"\x04quic\x18& \x01(\v2\f.pbflow.QuicR\x04quic\"<\n" +
+	"\x04quic\x18& \x01(\v2\f.pbflow.QuicR\x04quic\x12A\n" +
+	"\x1epkt_drop_latest_drop_cause_str\x18' \x01(\tR\x19pktDropLatestDropCauseStr\"<\n" +
 	"\bDataLink\x12\x17\n" +
 	"\asrc_mac\x18\x01 \x01(\x04R\x06srcMac\x12\x17\n" +
 	"\adst_mac\x18\x02 \x01(\x04R\x06dstMac\"k\n" +

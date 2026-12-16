@@ -88,7 +88,7 @@ func BenchmarkEvictFlows(b *testing.B) {
 	// duplicate-registration warnings). We swap the fetcher's population per size.
 	m := metrics.NoOp()
 	fetcher := &benchFakeFetcher{}
-	mt := NewMapTracer(fetcher, time.Hour, time.Hour, m, nil, false)
+	mt := NewMapTracer(fetcher, time.Hour, time.Hour, m, nil, false, nil)
 
 	for _, interfacesPerFlow := range []int{1, 3} {
 		b.Run(interfaceCountName(interfacesPerFlow), func(b *testing.B) {

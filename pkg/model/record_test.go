@@ -132,6 +132,69 @@ func (d *FakeSampleDecoder) DecodeCookie8Bytes(cookie [8]byte) (ovnmodel.Network
 	}, nil
 }
 
+func TestNewRecord_PktDropLatestDropCause(t *testing.T) {
+	dropReasons := map[uint32]string{
+		2:  "SKB_DROP_REASON_NOT_SPECIFIED",
+		5:  "SKB_DROP_REASON_TCP_CSUM",
+		41: "SKB_DROP_REASON_NEIGH_CREATEFAIL",
+	}
+	recordWithCause := func(cause uint32) *BpfFlowContent {
+		return &BpfFlowContent{
+			FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{},
+			PktDropMetrics: &ebpf.FlowsBpfPktDropMetrics{
+				Bytes:           100,
+				Packets:         10,
+				LatestDropCause: cause,
+			},
+		}
+	}
+
+	t.Run("resolves the drop cause from the BTF reasons", func(t *testing.T) {
+		r := NewRecord(ebpf.FlowsBpfFlowId{}, recordWithCause(5),
+			time.Now(), uint64(monotime.Now()), nil, map[string]string{}, dropReasons)
+
+		assert.Equal(t, "SKB_DROP_REASON_TCP_CSUM", r.PktDropLatestDropCause)
+	})
+
+	t.Run("unknown cause is left empty for legacy resolution", func(t *testing.T) {
+		// e.g. a cause that is not in the node's skb_drop_reason enum
+		r := NewRecord(ebpf.FlowsBpfFlowId{}, recordWithCause(9999),
+			time.Now(), uint64(monotime.Now()), nil, map[string]string{}, dropReasons)
+
+		assert.Empty(t, r.PktDropLatestDropCause)
+	})
+
+	t.Run("no drop reasons falls back to legacy behavior", func(t *testing.T) {
+		r := NewRecord(ebpf.FlowsBpfFlowId{}, recordWithCause(5),
+			time.Now(), uint64(monotime.Now()), nil, map[string]string{}, nil)
+
+		assert.Empty(t, r.PktDropLatestDropCause)
+	})
+
+	t.Run("network events drop override is left for legacy resolution", func(t *testing.T) {
+		// The OVN network event overrides the kernel drop cause with a code
+		// that is not part of the node's skb_drop_reason enum.
+		r := NewRecord(ebpf.FlowsBpfFlowId{}, &BpfFlowContent{
+			FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{},
+			PktDropMetrics: &ebpf.FlowsBpfPktDropMetrics{
+				LatestDropCause: 5,
+			},
+			NetworkEventsMetrics: &ebpf.FlowsBpfNetworkEventsMetrics{
+				NetworkEvents:    [4][8]uint8{{2}, {1}},
+				Bytes:            [4]uint16{20, 25},
+				Packets:          [4]uint16{1, 2},
+				NetworkEventsIdx: 2,
+			},
+		}, time.Now(), uint64(monotime.Now()), &FakeSampleDecoder{}, map[string]string{}, dropReasons)
+
+		// merged cause is the OVN code, not resolvable from BTF
+		assert.Equal(t, uint32(0x1000004), r.Metrics.PktDropMetrics.LatestDropCause)
+		// so the BTF-resolved string is left empty, letting consumers fall
+		// back to their legacy "NetworkEvent_*" resolution
+		assert.Empty(t, r.PktDropLatestDropCause)
+	})
+}
+
 func TestNewRecord_MergeNetworkEventsInEmptyDrops(t *testing.T) {
 	r := NewRecord(ebpf.FlowsBpfFlowId{}, &BpfFlowContent{
 		FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{},
@@ -141,7 +204,7 @@ func TestNewRecord_MergeNetworkEventsInEmptyDrops(t *testing.T) {
 			Packets:          [4]uint16{1, 2},
 			NetworkEventsIdx: 2,
 		},
-	}, time.Now(), uint64(monotime.Now()), &FakeSampleDecoder{}, map[string]string{})
+	}, time.Now(), uint64(monotime.Now()), &FakeSampleDecoder{}, map[string]string{}, nil)
 
 	assert.Equal(t, []map[string]string{
 		{"Action": "allow", "Direction": "Ingress", "Feature": "acl", "Name": "policy-1", "Namespace": "ns-1", "Type": "NetworkPolicy"},
@@ -171,7 +234,7 @@ func TestNewRecord_MergeNetworkEventsInExistingDrops(t *testing.T) {
 			Packets:          [4]uint16{1, 2},
 			NetworkEventsIdx: 2,
 		},
-	}, time.Now(), uint64(monotime.Now()), &FakeSampleDecoder{}, map[string]string{})
+	}, time.Now(), uint64(monotime.Now()), &FakeSampleDecoder{}, map[string]string{}, nil)
 
 	assert.Equal(t, []map[string]string{
 		{"Action": "drop", "Direction": "Ingress", "Feature": "acl", "Name": "policy-1", "Namespace": "ns-1", "Type": "NetworkPolicy"},
@@ -193,7 +256,7 @@ func TestParallelNewRecord(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r := NewRecord(ebpf.FlowsBpfFlowId{}, &BpfFlowContent{FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{}}, time.Now(), uint64(monotime.Now()), nil, map[string]string{})
+			r := NewRecord(ebpf.FlowsBpfFlowId{}, &BpfFlowContent{FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{}}, time.Now(), uint64(monotime.Now()), nil, map[string]string{}, nil)
 			assert.NotNil(t, r)
 		}()
 	}
@@ -209,7 +272,7 @@ func TestNewRecordIntoReusesInterfaceCapacity(t *testing.T) {
 	records[1].Interfaces = interfaceBacking[1:1:2]
 	NewRecordInto(&records[1], ebpf.FlowsBpfFlowId{}, &BpfFlowContent{
 		FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{IfIndexFirstSeen: 20},
-	}, time.Time{}, 0, nil, nil)
+	}, time.Time{}, 0, nil, nil, nil)
 	secondInterface := records[1].Interfaces[0]
 	require.True(t, &records[1].Interfaces[0] == &interfaceBacking[1])
 
@@ -220,7 +283,7 @@ func TestNewRecordIntoReusesInterfaceCapacity(t *testing.T) {
 			NbObservedIntf:   1,
 			ObservedIntf:     [MaxObservedInterfaces]uint32{11},
 		},
-	}, time.Time{}, 0, nil, nil)
+	}, time.Time{}, 0, nil, nil, nil)
 
 	assert.Len(t, records[0].Interfaces, 2)
 	assert.Equal(t, secondInterface, records[1].Interfaces[0])

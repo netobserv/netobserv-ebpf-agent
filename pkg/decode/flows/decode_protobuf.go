@@ -8,7 +8,7 @@ import (
 
 	"github.com/netobserv/flowlogs-pipeline/pkg/config"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/model"
-	"github.com/netobserv/netobserv-ebpf-agent/pkg/pb/flow"
+	pbflow "github.com/netobserv/netobserv-ebpf-agent/pkg/pb/flow"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/utils"
 	"github.com/netobserv/netobserv-ebpf-agent/pkg/utils/networkevents"
 
@@ -143,12 +143,16 @@ func RecordToMap(fr *model.Record) config.GenericMap {
 	}
 
 	if fr.Metrics.PktDropMetrics != nil {
-		if fr.Metrics.PktDropMetrics.LatestDropCause != 0 {
+		if fr.Metrics.PktDropMetrics.LatestDropCause != 0 || len(fr.PktDropLatestDropCause) > 0 {
 			out["PktDropBytes"] = fr.Metrics.PktDropMetrics.Bytes
 			out["PktDropPackets"] = fr.Metrics.PktDropMetrics.Packets
 			out["PktDropLatestFlags"] = fr.Metrics.PktDropMetrics.LatestFlags
 			out["PktDropLatestState"] = TCPStateToStr(uint32(fr.Metrics.PktDropMetrics.LatestState))
-			out["PktDropLatestDropCause"] = PktDropCauseToStr(fr.Metrics.PktDropMetrics.LatestDropCause)
+			if len(fr.PktDropLatestDropCause) > 0 {
+				out["PktDropLatestDropCause"] = fr.PktDropLatestDropCause
+			} else {
+				out["PktDropLatestDropCause"] = PktDropCauseToStr(fr.Metrics.PktDropMetrics.LatestDropCause)
+			}
 		}
 	}
 

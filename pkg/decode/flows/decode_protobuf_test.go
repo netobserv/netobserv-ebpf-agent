@@ -18,6 +18,89 @@ import (
 
 // NOTE: more tests in convert_flp_test.go
 
+func TestPBFlowToMap_PktDropLatestDropCause(t *testing.T) {
+	someTime := time.Now()
+	basePB := func() *pbflow.Record {
+		return &pbflow.Record{
+			EthProtocol:        2048,
+			PktDropBytes:       200,
+			PktDropPackets:     20,
+			PktDropLatestFlags: 1,
+			PktDropLatestState: 1,
+			TimeFlowStart:      timestamppb.New(someTime),
+			TimeFlowEnd:        timestamppb.New(someTime),
+			Transport:          &pbflow.Transport{Protocol: 6},
+			Network:            &pbflow.Network{},
+		}
+	}
+
+	t.Run("keeps all drop fields for a BTF-enabled agent record", func(t *testing.T) {
+		pb := basePB()
+		pb.PktDropLatestDropCause = 41
+		pb.PktDropLatestDropCauseStr = "SKB_DROP_REASON_TCP_OLD_SEQUENCE"
+
+		out := PBFlowToMap(pb)
+
+		assert.Equal(t, "SKB_DROP_REASON_TCP_OLD_SEQUENCE", out["PktDropLatestDropCause"])
+		assert.Equal(t, uint16(200), out["PktDropBytes"])
+		assert.Equal(t, uint16(20), out["PktDropPackets"])
+		assert.Equal(t, "TCP_ESTABLISHED", out["PktDropLatestState"])
+	})
+
+	t.Run("drop fields survive when the numeric cause is zero", func(t *testing.T) {
+		// Defensive: the ingest side must not gate the drop fields on a
+		// non-zero numeric cause when the agent-resolved string is present
+		pb := basePB()
+		pb.PktDropLatestDropCauseStr = "SKB_NOT_DROPPED_YET"
+
+		out := PBFlowToMap(pb)
+
+		assert.Equal(t, "SKB_NOT_DROPPED_YET", out["PktDropLatestDropCause"])
+		assert.Equal(t, uint16(200), out["PktDropBytes"])
+		assert.Equal(t, uint16(20), out["PktDropPackets"])
+	})
+}
+
+func TestRecordToMap_PktDropLatestDropCause(t *testing.T) {
+	now := time.Now()
+	recordWithDrop := func(causeStr string) *model.Record {
+		return &model.Record{
+			Metrics: model.BpfFlowContent{
+				FlowsBpfFlowMetrics: &ebpf.FlowsBpfFlowMetrics{EthProtocol: 0x0800},
+				PktDropMetrics: &ebpf.FlowsBpfPktDropMetrics{
+					Bytes:           200,
+					Packets:         20,
+					LatestFlags:     1,
+					LatestState:     1,
+					LatestDropCause: 41,
+				},
+			},
+			TimeFlowStart: now,
+			TimeFlowEnd:   now,
+			AgentIP:       net.IPv4(10, 0, 0, 1),
+
+			PktDropLatestDropCause: causeStr,
+		}
+	}
+
+	t.Run("prefers the cause resolved by the agent from BTF", func(t *testing.T) {
+		// On the kernel that captured the flow, ID 41 is TCP_OLD_SEQUENCE,
+		// while the legacy hard-coded mapping would report NEIGH_CREATEFAIL.
+		out := RecordToMap(recordWithDrop("SKB_DROP_REASON_TCP_OLD_SEQUENCE"))
+
+		assert.Equal(t, "SKB_DROP_REASON_TCP_OLD_SEQUENCE", out["PktDropLatestDropCause"])
+		assert.Equal(t, uint16(200), out["PktDropBytes"])
+		assert.Equal(t, uint16(20), out["PktDropPackets"])
+	})
+
+	t.Run("falls back to the legacy mapping when not resolved", func(t *testing.T) {
+		// e.g. agent running on a kernel without BTF, or older agent version
+		out := RecordToMap(recordWithDrop(""))
+
+		assert.Equal(t, "SKB_DROP_REASON_NEIGH_CREATEFAIL", out["PktDropLatestDropCause"])
+	})
+}
+
 func TestPBFlowToMap(t *testing.T) {
 	someTime := time.Now()
 	var someDuration time.Duration = 10000000 // 10ms

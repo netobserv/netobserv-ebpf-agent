@@ -201,7 +201,7 @@ func testAgent(t *testing.T, fl map[ebpf.FlowsBpfFlowId]model.BpfFlowContent) []
 		},
 		metrics.NoOp(),
 		ebpfTracer, export.Export,
-		net.ParseIP(agentIP), nil)
+		net.ParseIP(agentIP), nil, nil)
 	require.NoError(t, err)
 
 	agent.informer = test.SliceInformerFake{

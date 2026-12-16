@@ -25,6 +25,7 @@ type Accounter struct {
 	metrics      *metrics.Metrics
 	s            *ovnobserv.SampleDecoder
 	udnEnabled   bool
+	dropReasons  map[uint32]string
 }
 
 var alog = logrus.WithField("component", "flow/Accounter")
@@ -38,6 +39,7 @@ func NewAccounter(
 	m *metrics.Metrics,
 	s *ovnobserv.SampleDecoder,
 	udnEnabled bool,
+	dropReasons map[uint32]string,
 ) *Accounter {
 	acc := Accounter{
 		maxEntries:   maxEntries,
@@ -48,6 +50,7 @@ func NewAccounter(
 		metrics:      m,
 		s:            s,
 		udnEnabled:   udnEnabled,
+		dropReasons:  dropReasons,
 	}
 	return &acc
 }
@@ -121,7 +124,7 @@ func (c *Accounter) evict(entries map[ebpf.FlowsBpfFlowId]*ebpf.FlowsBpfFlowMetr
 	for key, metrics := range entries {
 		flowContent := model.NewBpfFlowContent(*metrics)
 		recordsBacking[i].Interfaces = interfacesBacking[i : i : i+1]
-		model.NewRecordInto(&recordsBacking[i], key, &flowContent, now, monotonicNow, c.s, udnCache)
+		model.NewRecordInto(&recordsBacking[i], key, &flowContent, now, monotonicNow, c.s, udnCache, c.dropReasons)
 		records = append(records, &recordsBacking[i])
 		i++
 	}
