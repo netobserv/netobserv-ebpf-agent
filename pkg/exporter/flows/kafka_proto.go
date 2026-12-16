@@ -41,12 +41,12 @@ func (kp *KafkaProto) ExportFlows(input <-chan []*model.Record) {
 	}
 }
 
-// exportFlowsAsync submits batches to a finite agent-owned queue instead of relying on
-// kafka-go's own unbounded asynchronous queue. The worker performs a single synchronous
-// WriteMessages call per batch, so at most QueueCapacity queued batches plus the batch
-// being written are retained. When the queue is full, the upstream exporter channel
-// backpressures and the capacity limiter drops new batches instead of letting memory
-// grow unbounded.
+// exportFlowsAsync submits batches to a finite agent-owned queue. The worker
+// performs a single WriteMessages call per batch; whether that call blocks
+// depends on the kafka-go writer's own Async configuration, while the queue
+// bounds how many record batches can pile up in front of the exporter. When the
+// queue is full, the upstream exporter channel backpressures and the capacity
+// limiter drops new batches instead of letting memory grow unbounded.
 func (kp *KafkaProto) exportFlowsAsync(input <-chan []*model.Record) {
 	queueCapacity := kp.QueueCapacity
 	if queueCapacity < 1 {

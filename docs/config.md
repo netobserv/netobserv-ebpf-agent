@@ -123,11 +123,11 @@ so no user should need to change them.
   of flow batches (not individual flows) that can be accumulated before the Kafka or GRPC exporter.
   When this buffer is full (e.g. because the Kafka or GRPC endpoint is slow), incoming flow batches
   will be dropped. If unset, its value is the same as `BUFFERS_LENGTH`.
-* `KAFKA_ASYNC` (default: `true`). Enables a finite agent-owned queue for asynchronous Kafka
-  writes. The underlying Kafka writer stays synchronous, so at most the queued batches plus the
-  batch being written are retained, and write errors are reported. If the queue fills, the
-  capacity limiter drops new batches and counts them in `dropped_flow_batches_total{reason=...}`
-  instead of letting kafka-go's own asynchronous queue grow unbounded.
+* `KAFKA_ASYNC` (default: `true`). Enables a finite agent-owned queue for asynchronous
+  Kafka writes; the kafka-go writer also buffers asynchronously once messages are
+  serialized, matching upstream main's write behavior. If the queue fills, the
+  capacity limiter drops new batches and counts them in `dropped_flow_batches_total{reason=...}`.
+  Note that with asynchronous writes, produce errors are not reported to the agent.
 * `LISTEN_INTERFACES` (default: `watch`). Mechanism used by the agent to listen for added or removed
   network interfaces. Accepted values are:
   - `watch`: interfaces are traced immediately after they are created. This is

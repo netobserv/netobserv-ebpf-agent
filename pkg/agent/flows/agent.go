@@ -279,9 +279,11 @@ func buildKafkaExporter(cfg *config.Agent, m *metrics.Metrics) (node.TerminalFun
 			// timeout throttling
 			// https://github.com/netobserv/flowlogs-pipeline/pull/233#discussion_r897830057
 			BatchTimeout: time.Nanosecond,
-			// Keep kafka-go's internal queue synchronous; KafkaProto provides a bounded
-			// asynchronous queue and performs a single synchronous write per batch.
-			Async:       false,
+			// The agent-owned queue bounds the number of record batches retained
+			// before the exporter; kafka-go's internal queue takes over once
+			// messages are serialized. Keeping the writer's asynchrony tied to
+			// KAFKA_ASYNC preserves main's memory behavior for the write path.
+			Async:       cfg.Flows.KafkaAsync,
 			Compression: compression,
 			Transport:   &transport,
 			Balancer:    &kafkago.Hash{},
