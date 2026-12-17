@@ -14,9 +14,9 @@ import (
 	pUtils "github.com/netobserv/flowlogs-pipeline/pkg/pipeline/utils"
 	"github.com/netobserv/flowlogs-pipeline/pkg/tlsprofile"
 	"github.com/netobserv/flowlogs-pipeline/pkg/utils"
-	"github.com/netobserv/netobserv-ebpf-agent/pkg/decode"
+	"github.com/netobserv/netobserv-ebpf-agent/pkg/decode/flows"
 	grpc "github.com/netobserv/netobserv-ebpf-agent/pkg/grpc/flow"
-	"github.com/netobserv/netobserv-ebpf-agent/pkg/pbflow"
+	pbflow "github.com/netobserv/netobserv-ebpf-agent/pkg/pb/flow"
 
 	"github.com/sirupsen/logrus"
 	grpc2 "google.golang.org/grpc"
@@ -118,7 +118,7 @@ func (no *GRPCProtobuf) Ingest(out chan<- config.GenericMap) {
 	for fp := range no.flowPackets {
 		glog.Debugf("Ingested %v records", len(fp.Entries))
 		for _, entry := range fp.Entries {
-			out <- decode.PBFlowToMap(entry)
+			out <- flows.PBFlowToMap(entry)
 		}
 	}
 }
