@@ -959,7 +959,6 @@ func (m *Fetcher) LookupAndDeleteMap(met *metrics.Metrics) map[ebpf.FlowsBpfFlow
 // Returns ok=false when the kernel does not support LookupAndDelete (caller should use legacy path).
 func (m *Fetcher) lookupAndDeleteAggregatedFlows(met *metrics.Metrics) (map[ebpf.FlowsBpfFlowId]model.BpfFlowContent, bool) {
 	flowMap := m.objects.AggregatedFlows
-	flows := make(map[ebpf.FlowsBpfFlowId]model.BpfFlowContent, m.config.CacheMaxFlows)
 	var ids []ebpf.FlowsBpfFlowId
 	var id ebpf.FlowsBpfFlowId
 	var baseMetrics ebpf.FlowsBpfFlowMetrics
@@ -970,6 +969,8 @@ func (m *Fetcher) lookupAndDeleteAggregatedFlows(met *metrics.Metrics) (map[ebpf
 		ids = append(ids, id)
 	}
 
+	// Size the result for the keys we found. Secondary maps can still add flows.
+	flows := make(map[ebpf.FlowsBpfFlowId]model.BpfFlowContent, len(ids))
 	countMain := 0
 	// Run the atomic Lookup+Delete; if new ids have been inserted in the meantime, they'll be fetched next time
 	for i, id := range ids {
